@@ -1,0 +1,43 @@
+name: pydantic_v1_to_v2
+title: Pydantic v1 to v2
+language: python
+api_map:
+  - {old: "@validator", new: "@field_validator + @classmethod", notes: "pre=True becomes mode='before'"}
+  - {old: "@root_validator", new: "@model_validator", notes: "Needs judgement: 'after' validators receive the instance, not a dict"}
+  - {old: "class Config", new: "model_config = ConfigDict(...)", notes: "Several keys are renamed"}
+  - {old: ".dict()", new: ".model_dump()"}
+  - {old: ".json()", new: ".model_dump_json()", notes: "Output has no whitespace after separators"}
+  - {old: ".copy()", new: ".model_copy()"}
+  - {old: ".parse_obj()", new: ".model_validate()"}
+  - {old: ".parse_raw()", new: ".model_validate_json()"}
+  - {old: ".from_orm()", new: ".model_validate()", notes: "Requires from_attributes=True"}
+  - {old: ".construct()", new: ".model_construct()"}
+  - {old: ".update_forward_refs()", new: ".model_rebuild()"}
+  - {old: "Field(regex=)", new: "Field(pattern=)", notes: "v1 anchors at the start; v2 does not"}
+  - {old: "BaseSettings", new: "pydantic_settings.BaseSettings", notes: "Adds a dependency"}
+judgement_notes:
+  - "Validators that take values, field or config must use ValidationInfo; info.data holds only earlier fields."
+  - "each_item=True has no direct equivalent: move the check onto the item type with Annotated[T, AfterValidator(...)]."
+  - "always=True needs validate_default=True on the field."
+  - "v2 runs several mode='before' validators on one field in reverse definition order."
+  - "A TypeError raised in a v2 validator is no longer turned into a ValidationError; raise ValueError."
+  - "x: int = None must become x: int | None = None if callers can pass None."
+  - "v2 does not coerce int to str. Use coerce_numbers_to_str only if the tests show callers rely on it."
+  - "pattern= uses Rust regex by default: no lookaround or backreferences."
+verification:
+  - {name: typecheck, command: [pyright]}
+examples:
+  - title: validator that reads another field
+    before: |
+      @validator("end")
+      def ordered(cls, v, values):
+          if v < values["start"]:
+              raise ValueError("end before start")
+          return v
+    after: |
+      @field_validator("end")
+      @classmethod
+      def ordered(cls, v, info: ValidationInfo):
+          if v < info.data["start"]:
+              raise ValueError("end before start")
+          return v
